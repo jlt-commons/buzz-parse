@@ -6,7 +6,7 @@ fragment parsing.
 
 The tokenizer, tree builder, DOM, serializer and CSS selector engine are
 native Clojure, ported from [lexbor](https://github.com/lexbor/lexbor)
-(Apache 2.0). There is no native library to build or load.
+(Apache 2.0).
 
 ```clojure
 (require '[buzz-parse.html :as html])
