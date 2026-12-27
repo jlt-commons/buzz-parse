@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run a built buzz-parse binary through each mode, so a static link that
-# didn't take or a library the archive is missing fails here and not on a
-# user's machine.  Usage: ci/smoke.sh ./buzz-parse
+# Run a built buzz-parse binary through each mode, so a broken build or
+# missing runtime library fails here and not on a user's machine.
+# Usage: ci/smoke.sh ./buzz-parse
 set -u
 bin="$1"
 out=$(mktemp -d)

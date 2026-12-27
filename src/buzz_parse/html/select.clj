@@ -11,9 +11,6 @@
        (identical? :option (.-tag node))
        (identical? :html (.-ns node))))
 
-(defn- select-element? [node]
-  (and node (identical? :select (.-tag node)) (identical? :html (.-ns node))))
-
 (defn- selectedcontent-element? [node]
   (and (identical? :selectedcontent (.-tag node)) (identical? :html (.-ns node))))
 
@@ -26,10 +23,6 @@
   [option v]
   (set! (.-extra option) (assoc (or (.-extra option) {}) :selectedness v))
   nil)
-
-(defn- selected-attribute?
-  [option]
-  (some? (dom/attr option :selected)))
 
 (defn- nearest-ancestor-select
   "The select an option belongs to, or nil (lexbor
@@ -112,10 +105,6 @@
                                   (optgroup-inside-other? node))))]
           (when-some [next-node (walk-next root node skip?)]
             (recur next-node)))))))
-
-(defn- parse-long
-  [s]
-  (try (Long/parseLong s) (catch Exception _ nil)))
 
 (defn selectedness-setting-algorithm!
   "lexbor lxb_html_select_selectedness_setting_algorithm: without a multiple

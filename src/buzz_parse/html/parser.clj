@@ -60,6 +60,10 @@
   ([html tag ns {:keys [scripting?] :or {scripting? false} :as opts}]
    (let [tag      (keyword (str/lower-case (name tag)))
          document (dom/document)
+         ;; lexbor's lxb_html_document_parse_fragment clones the context
+         ;; document's compatibility mode; the empty document the API parses
+         ;; first is in quirks mode
+         _        (set! (.-extra document) :quirks)
          root     (tree/create-element nil :html :html)
          fragment (tree/create-element nil tag ns)
          tr       (tree/tree document nil scripting?)
@@ -76,5 +80,6 @@
      (tokenizer/set-state-by-tag! tkz scripting? tag ns)
      (set! (.-tmp-tag tkz) nil)
      (tokenizer/tokenize! tkz)
-     (tree/open-elements-pop-all! tr)
+     ;; lexbor's fragment end does not pop the stack of open elements
+     ;; (lxb_html_parse_fragment_chunk_end), so pop callbacks don't run
      root)))

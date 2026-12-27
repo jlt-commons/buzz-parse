@@ -22,7 +22,6 @@ permissions:
   contents: read
 
 jobs:
-  # the shim is C, so test it on both unix ABIs
   test:
     strategy:
       fail-fast: false
@@ -43,8 +42,7 @@ jobs:
           sudo apt-get install -y liblz4-1 zlib1g libtinfo6
       - name: Install jolt
         run: ci/install-jolt.sh "$JOLT_VERSION" "${{ matrix.target }}"
-      # the native task clones the lexbor commit pinned in deps.edn into vendor/
-      - name: Build the lexbor shim and test
+      - name: Run tests
         run: jolt run test
 
   # a standalone binary per platform, built and smoke-tested on every run so a
@@ -83,9 +81,8 @@ jobs:
         with:
           msystem: UCRT64
           path-type: inherit
-          # lz4: jolt build links it statically once a static native is in play
           install: >-
-            curl unzip zip perl
+            curl unzip zip
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-ntldd
             mingw-w64-ucrt-x86_64-zlib
@@ -100,7 +97,6 @@ jobs:
       - name: Install jolt
         run: ci/install-jolt.sh "$JOLT_VERSION" "${{ matrix.target }}"
 
-      # links native/libbuzz_parse.a statically
       - name: Build binary
         run: jolt run dist
 
@@ -130,20 +126,15 @@ jobs:
           echo "PKG_DIR=$name" >> "$GITHUB_ENV"
           echo "PKG_EXE=$exe" >> "$GITHUB_ENV"
 
-      # Run the packaged binary with the shim's shared library and build
-      # output hidden, so it can't lean on files only the build machine has.
-      # On Windows MSYS2 leaves the PATH too, so the archive has to carry
-      # every DLL it loads.
+      # Run the packaged binary from an unpacked directory, without the build
+      # tree on PATH. On Windows MSYS2 leaves the PATH too, so the archive has
+      # to carry every DLL it loads.
       - name: Smoke test
         run: |
-          mv native native.hidden
           if [ "$RUNNER_OS" = Windows ]; then
             PATH=$(printf %s "$PATH" | tr : '\n' | grep -vi ucrt64 | paste -sd:)
           fi
-          status=0
-          ci/smoke.sh "./$PKG_DIR/$PKG_EXE" || status=$?
-          mv native.hidden native
-          exit $status
+          ci/smoke.sh "./$PKG_DIR/$PKG_EXE"
 
       - name: Archive
         run: |

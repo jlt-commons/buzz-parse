@@ -128,36 +128,29 @@
   space in place of LF and CR when replace-newline? (lexbor
   lxb_html_serialize_ext_opt_string), which it never does in attribute values."
   [^StringBuilder sb ^String s attr? replace-newline?]
-  (let [n (.length s)]
+  (let [n (.length s)
+        emit-mid! (fn [start i]
+                    (when (< start i)
+                      (.append sb (subs s start i))))]
     (loop [i 0 start 0]
       (if (= i n)
         (when (< start i)
           (.append sb (subs s start i)))
-        (case (.charAt s i)
-          \& (do (when (< start i) (.append sb (subs s start i)))
-                 (.append sb "&amp;")
-                 (recur (inc i) (inc i)))
-          \< (do (when (< start i) (.append sb (subs s start i)))
-                 (.append sb "&lt;")
-                 (recur (inc i) (inc i)))
-          \> (do (when (< start i) (.append sb (subs s start i)))
-                 (.append sb "&gt;")
-                 (recur (inc i) (inc i)))
-          \u00a0 (do (when (< start i) (.append sb (subs s start i)))
-                     (.append sb "&nbsp;")
-                     (recur (inc i) (inc i)))
-          \" (if attr?
-               (do (when (< start i) (.append sb (subs s start i)))
-                   (.append sb "&quot;")
-                   (recur (inc i) (inc i)))
-               (recur (inc i) start))
-          (\newline \return) (if replace-newline?
-                               (do (when (< start i) (.append sb (subs s start i)))
-                                   (.append sb \space)
-                                   (recur (inc i) (inc i)))
-                               (recur (inc i) start))
-          (recur (inc i) start)))))
-    nil))
+        (let [c (.charAt s i)]
+          (case c
+            \& (do (emit-mid! start i) (.append sb "&amp;") (recur (inc i) (inc i)))
+            \< (do (emit-mid! start i) (.append sb "&lt;") (recur (inc i) (inc i)))
+            \> (do (emit-mid! start i) (.append sb "&gt;") (recur (inc i) (inc i)))
+            \u00a0 (do (emit-mid! start i) (.append sb "&nbsp;") (recur (inc i) (inc i)))
+            \" (if attr?
+                 (do (emit-mid! start i) (.append sb "&quot;") (recur (inc i) (inc i)))
+                 (recur (inc i) start))
+            (\newline \return)
+            (if replace-newline?
+              (do (emit-mid! start i) (.append sb \space) (recur (inc i) (inc i)))
+              (recur (inc i) start))
+            (recur (inc i) start))))))
+  nil)
 
 (defn- ws-only?
   "Whether s is all whitespace (lexbor lexbor_tokenizer_chars_map's

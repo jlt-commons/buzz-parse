@@ -23,7 +23,9 @@ map, and the rules the port follows.
 | `html/tree/insertion_mode/*.c`       | `buzz-parse.html.tree.insertion-mode.*`     |
 | `html/parser.c`                      | `buzz-parse.html.parser`                    |
 | `html/serialize.c`, `serialize_ext.c`| `buzz-parse.html.serialize`                 |
-| `css/syntax/*`, `css/selectors/*`    | `buzz-parse.css.*`                          |
+| `css/syntax/*`                       | `buzz-parse.css.syntax`                     |
+| `css/selectors/*`, `selectors/selectors.c` | `buzz-parse.css.selectors`            |
+| `html/interfaces/select_element.c`, `option_element.c`, `selectedcontent_element.c` | `buzz-parse.html.select` |
 
 Data tables (tag categories, SVG name fixes, attribute adjustments, character
 references) are copied by `dev/generate.clj` from lexbor's generated headers:
@@ -88,6 +90,35 @@ processing-instruction data is in `data`; a document-type keeps its public and
 system ids in `extra`; a template's content fragment in `content`; a
 document's head and body in `head` and `body`.
 
+## The CSS selector engine
+
+`buzz-parse.css.syntax` tokenizes CSS (identifiers with escapes, strings,
+numbers/dimensions, hashes, delimiters, comments dropped while keeping
+whitespace runs split by them). `buzz-parse.css.selectors` parses the selector
+list grammar — complex/compound/simple selectors, namespace prefixes (parsed
+and ignored when matching, like lexbor 1.3), attribute operators and `i`/`s`
+modifiers, `An+B`, and the pseudo classes and functions lexbor 1.3 supports
+(`:is`, `:where`, `:not`, `:current`, `:has`, `:lexbor-contains`, the `nth-*`
+family with `of S` on `:nth-child`/`:nth-last-child`). Forgiving functions
+drop invalid comma-separated entries; strict ones reject them. Balanced
+`()`, `[]` and `{}` blocks nest for function argument and error recovery, as
+in lexbor's component rule stack.
+
+Matching follows lexbor's semantics, including its quirks: quirks-mode class
+and id comparisons, whitespace rules for `:empty`/`:blank`, the fieldset/legend
+`:disabled`/`:enabled` behaviour, `:read-write` only on input/textarea, and
+the default HTML case-insensitive attribute list. `find` traverses root's
+descendants in document order and reports each node once (MATCH_FIRST).
+
+## The serializer
+
+`buzz-parse.html.serialize` writes a DOM back to HTML following lexbor's
+`serialize_ext` escaping (text escapes `& < >` and U+00A0 unless raw text,
+attributes also escape `"`), void elements, template content, SVG adjusted
+names, and the ext options (`:raw?`, `:pretty?`, `:tag-with-ns?`,
+`:full-doctype?`, ...), exposed through `outer-html`, `inner-html` and
+`write-tree`/`write-deep`.
+
 ## Writing for Jolt
 
 Measured on Jolt 0.8.37; the numbers are why the rules exist.
@@ -112,9 +143,11 @@ Measured on Jolt 0.8.37; the numbers are why the rules exist.
 
 ## Tests
 
-    jolt run test        # unit tests: the API, the tokenizer, the tree builder
+    jolt run test        # the whole suite
     jolt --no-trace -M:test   # same, untraced, when timings matter
 
-The tree builder is checked against the WPT tree-construction suite vendored
-under `test/resources/wpt` (lexbor runs the same files), in
-`buzz-parse.html.tree-test`.
+The tokenizer is checked against the html5lib tokenizer suite vendored under
+`test/resources/html5lib` (`buzz-parse.html.tokenizer-test`) and the tree
+builder against the WPT tree-construction suite vendored under
+`test/resources/wpt` (`buzz-parse.html.tree-test`). Serializer, selector and
+API tests live beside them.
