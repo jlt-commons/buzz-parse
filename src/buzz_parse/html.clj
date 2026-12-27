@@ -1,16 +1,15 @@
 (ns buzz-parse.html
-  "HTML parsing over lexbor with crouton's API. `parse` and `parse-string`
-  return a tree compatible with clojure.xml/parse: maps with :tag, :attrs and
-  :content, text as strings. `select` (CSS selectors) and `parse-fragment` are
-  lexbor extras."
-  (:require [clojure.string :as str]
-            [jolt.ffi :as ffi]
-            [buzz-parse.ffi :as bp]))
+  "HTML parsing with crouton's API. `parse` and `parse-string` return a tree
+  compatible with clojure.xml/parse: maps with :tag, :attrs and :content, text
+  as strings. `select` (CSS selectors) and `parse-fragment` are extras.
 
-;; DOM nodeType values
-(def ^:private element 1)
-(def ^:private text-node 3)
-(def ^:private cdata 4)
+  The parser, tree builder, serializer and selector engine are native Clojure
+  ports of lexbor."
+  (:require [clojure.string :as str]
+            [buzz-parse.dom :as dom]
+            [buzz-parse.css.selectors :as css]
+            [buzz-parse.html.parser :as parser]
+            [buzz-parse.html.serialize :as serialize]))
 
 ;; jsoup keeps <script>/<style> contents verbatim (DataNode); other text goes
 ;; through TextNode.text(), which collapses whitespace runs to one space.
@@ -28,23 +27,38 @@
           []
           coll))
 
-(defn- children [node]
-  (->> (bp/first-child node)
-       (iterate bp/next-node)
-       (take-while (complement ffi/null?))))
+(defn- node-children
+  "node's children in the clojure.xml sense: a template's content fragment's
+  children are its children (lexbor dom_interface template content walk)."
+  [node]
+  (if (dom/template? node)
+    (if-some [content (.-content node)]
+      (dom/children content)
+      [])
+    (dom/children node)))
+
+(defn- attr-key [a]
+  (let [local (.-name a)]
+    (case (.-ns a)
+      :xml (keyword (str "xml:" (name local)))
+      :xmlns (if (= :xmlns local)
+               :xmlns
+               (keyword (str "xmlns:" (name local))))
+      :xlink (keyword (str "xlink:" (name local)))
+      (if-some [qualified (.-qualified a)]
+        (keyword (name qualified))
+        local))))
 
 (defn- attrs [node]
-  (->> (bp/first-attr node)
-       (iterate bp/next-attr)
-       (take-while (complement ffi/null?))
-       (map (fn [a] [(keyword (bp/attr-name a)) (bp/attr-value a)]))
+  (->> (dom/attrs node)
+       (map (fn [a] [(attr-key a) (or (.-value a) "")]))
        (into {})))
 
 (declare ->clj)
 
-(defn- content [node tag]
-  (->> (children node)
-       (keep #(->clj % tag))
+(defn- content [node parent-tag]
+  (->> (node-children node)
+       (keep #(->clj % parent-tag))
        join-adjacent-strings
        not-empty))
 
@@ -52,37 +66,26 @@
   "Node as Clojure data: an element map, a string, or nil (comments, doctypes,
   processing instructions). parent-tag picks data vs text handling."
   [node parent-tag]
-  (let [t (bp/node-type node)]
+  (let [t (.-type node)]
     (cond
-      (= t element)
-      (let [tag (keyword (bp/tag-name node))]
+      (= t :element)
+      (let [tag (.-tag node)]
         {:tag tag
          :attrs (not-empty (attrs node))
          :content (content node tag)})
 
-      (or (= t text-node) (= t cdata))
-      (let [s (bp/data node)]
+      (or (= t :text) (= t :cdata))
+      (let [s (or (.-data node) "")]
         (if (data-tags parent-tag) s (normalize-whitespace s)))
 
       :else nil)))
 
-(defn- with-document*
-  [html f]
-  (let [doc (bp/parse* html)]
-    (when (ffi/null? doc)
-      (throw (ex-info "lexbor failed to parse the document" {})))
-    (try
-      (f doc)
-      (finally (bp/destroy doc)))))
-
-(defn- document->clj [doc]
-  (some #(when (= element (bp/node-type %)) (->clj % nil))
-        (children (bp/root doc))))
-
 (defn parse-string
   "Reads and parses the HTML from a supplied source text."
   [string]
-  (with-document* string document->clj))
+  (let [doc (parser/parse string)]
+    (some #(when (dom/element? %) (->clj % nil))
+          (dom/children doc))))
 
 (defn parse
   "Reads and parses the HTML from the supplied source, which may be anything
@@ -97,23 +100,14 @@
   html/head/body. Returns a vector of the fragment's top-level nodes (element
   maps and strings), empty when there are none."
   [string]
-  (with-document* ""
-    (fn [doc]
-      (let [root (bp/fragment* doc string)]
-        (when (ffi/null? root)
-          (throw (ex-info "lexbor failed to parse the fragment" {})))
-        (or (content root :body) [])))))
-
-(defn- take-string [p]
-  (when (ffi/null? p)
-    (throw (ex-info "lexbor serialization failed" {})))
-  (try (ffi/ptr->string p) (finally (bp/free* p))))
+  (let [root (parser/parse-fragment string :body)]
+    (or (content root :body) [])))
 
 (def ^:private renderers
   {:tree       #(->clj % nil)
-   :html       #(take-string (bp/outer-html* %))
-   :inner-html #(take-string (bp/inner-html* %))
-   :text       #(take-string (bp/text* %))})
+   :html       serialize/outer-html
+   :inner-html serialize/inner-html
+   :text       dom/text-content})
 
 (defn select
   "Parses html (a string) and returns a vector of the nodes matching the CSS
@@ -129,14 +123,14 @@
   ([html selector {:keys [as] :or {as :tree}}]
    (let [render (or (renderers as)
                     (throw (ex-info (str "unknown :as " (pr-str as))
-                                    {:as as :expected (set (keys renderers))})))]
-     (with-document* html
-       (fn [doc]
-         (let [nodes (bp/select* (bp/root doc) selector)]
-           (when (ffi/null? nodes)
-             (throw (ex-info (str "invalid CSS selector: " selector)
-                             {:selector selector})))
-           (try
-             (mapv #(render (bp/nodes-get nodes %))
-                   (range (bp/nodes-count nodes)))
-             (finally (bp/nodes-free nodes)))))))))
+                                    {:as as :expected (set (keys renderers))})))
+         doc (parser/parse html)
+         sels (css/parse selector)
+         nodes (try
+                 (css/find doc sels)
+                 (catch Exception e
+                   (if (:buzz-parse.css.selectors/match-error (ex-data e))
+                     (throw (ex-info (str "invalid CSS selector: " selector)
+                                     {:selector selector}))
+                     (throw e))))]
+     (mapv render nodes))))

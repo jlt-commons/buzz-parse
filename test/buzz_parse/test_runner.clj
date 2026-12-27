@@ -3,8 +3,22 @@
   clojure.test over them; exits non-zero on any failure."
   (:require [clojure.test :as t]
             [buzz-parse.html-test]
-            [buzz-parse.cli-test]))
+            [buzz-parse.cli-test]
+            [buzz-parse.css.selectors-test]
+            [buzz-parse.html.parser-test]
+            [buzz-parse.html.serialize-test]
+            [buzz-parse.html.tokenizer-test]
+            [buzz-parse.html.tree-test]))
+
+(def ^:private test-namespaces
+  '[buzz-parse.html-test
+    buzz-parse.cli-test
+    buzz-parse.css.selectors-test
+    buzz-parse.html.parser-test
+    buzz-parse.html.serialize-test
+    buzz-parse.html.tokenizer-test
+    buzz-parse.html.tree-test])
 
 (defn -main [& _]
-  (let [{:keys [fail error]} (t/run-tests 'buzz-parse.html-test 'buzz-parse.cli-test)]
+  (let [{:keys [fail error]} (apply t/run-tests test-namespaces)]
     (System/exit (if (zero? (+ fail error)) 0 1))))

@@ -1,9 +1,12 @@
 # buzz-parse
 
-An HTML parser for [jolt](https://jolt-lang.net) built on
-[lexbor](https://github.com/lexbor/lexbor), with the API of
+An HTML parser for [jolt](https://jolt-lang.net) with the API of
 [crouton](https://github.com/weavejester/crouton), plus CSS selectors and
 fragment parsing.
+
+The tokenizer, tree builder, DOM, serializer and CSS selector engine are
+native Clojure, ported from [lexbor](https://github.com/lexbor/lexbor)
+(Apache 2.0).
 
 ```clojure
 (require '[buzz-parse.html :as html])
@@ -26,9 +29,7 @@ and friends work on it.
                                           :git/sha "<sha>"}}}
 ```
 
-Needs jolt 0.8.26+, a C compiler and perl. The first run builds the native
-library inside the gitlib checkout, cloning the pinned lexbor commit unless
-`LEXBOR_HOME` points at a checkout. `jolt build` links it statically.
+Needs jolt 0.8.26+.
 
 ## API
 
@@ -48,9 +49,10 @@ vector of its top-level nodes, without the html/head/body wrapper.
 
 `(select html selector)`, `(select html selector {:as ...})`: parses the
 string `html` and returns a vector of the nodes matching a CSS selector, in
-document order, each once. lexbor supports selectors level 4, including
-`:has()`, `:is()`, `:not()`, `:nth-child(… of S)` and case-insensitive
-attribute matches. A selector that does not parse throws `ex-info`.
+document order, each once. The selector engine supports selectors level 4,
+including `:has()`, `:is()`, `:not()`, `:nth-child(… of S)` and
+case-insensitive attribute matches. A selector that does not parse throws
+`ex-info`.
 
 ```clojure
 (def page "<ul><li class=a>One</li><li>Two <b>2</b></li></ul>")
@@ -83,21 +85,22 @@ selector that doesn't parse exits 2.
 ## Development
 
 ```bash
-jolt run native   # build native/libbuzz_parse.{dylib,so,a}
-jolt run test     # build if needed, then run the tests
+jolt run test     # run the test suite
 jolt run dist     # standalone binary at target/buzz-parse
 ci/smoke.sh target/buzz-parse
 ```
+
+The test suite includes the html5lib tokenizer cases, the WPT HTML
+tree-construction cases, the serializer and CSS selector suites, and the
+public API and CLI tests.
 
 CI (`.github/workflows/ci.yml`) runs the tests on Linux and macOS, then builds
 and smoke-tests a binary on macOS, Linux and Windows. Pushing a `v*` tag, or
 running the workflow on main with a version, publishes those binaries as a
 GitHub release.
 
-`native/buzz_shim.c` includes lexbor's html, css and selectors modules,
-amalgamated by lexbor's `single.pl` into `native/build/lexbor_single.h`, and
-exposes a flat `bp_*` API that `buzz-parse.ffi` binds. Set `LEXBOR_HOME` to
-build against a local lexbor checkout.
+`PORTING.md` maps buzz-parse namespaces to the lexbor files they port and
+records the Jolt-specific conventions the port follows.
 
 ## License
 
