@@ -20,8 +20,9 @@
                 :build  "native"
                 :static {:archive "native/libbuzz_parse.a"}}]
 
- :aliases {:test {:extra-paths ["test"]
-                  :main-opts   ["-m" "buzz-parse.test-runner"]}}
+ :aliases {:test {:extra-paths ["test" "test/resources"]
+                  :main-opts   ["-m" "buzz-parse.test-runner"]}
+           :dev  {:extra-paths ["test" "test/resources" "dev"]}}
 
  :tasks {:requires ([babashka.fs :as fs])
          :init (do
